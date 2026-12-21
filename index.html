@@ -272,9 +272,9 @@ function burst(pos,n=70){if(reduce)return;const geo=new THREE.BufferGeometry(),a
 const home=new THREE.Vector3(0,7.6,21),look0=new THREE.Vector3(0,2.1,0);let focus=null,mx=0,my=0,spin=0,spinT=0,drag=null,idle=0,hoverChrist=false,openArms=0,bubbleUntil=0;
 const camPos=home.clone(),camLook=look0.clone(),ray=new THREE.Raycaster(),ptr=new THREE.Vector2();
 function layout(){const W=innerWidth,H=innerHeight,a=W/H,top=$("#head").getBoundingClientRect().bottom+34,fr=$("#foot").getBoundingClientRect(),
-    bottom=fr.height?fr.top+fr.height*.5:H-24,avail=Math.max(160,bottom-top),T=2*Math.tan(15*Math.PI/180);
-  const D=Math.max(8.1/(avail/H)/T,9.6/(a*T),12);home.z=D;home.y=D*.3;look0.y=3.3;
-  const up=a<.8?avail*.09:0;camera.setViewOffset(W,H,0,-((top+avail/2-up)-H/2),W,H)}  // portrait: lift the scene so the tree isn't sunk behind the button
+    bottom=fr.height?fr.top+fr.height*(a<.8?.2:.5):H-24,avail=Math.max(160,bottom-top),T=2*Math.tan(15*Math.PI/180);
+  const SH=a<.8?8.8:8.1,D=Math.max(SH/(avail/H)/T,9.6/(a*T),12);home.z=D;home.y=D*.3;look0.y=3.3;
+  const sceneH=SH*H/(D*T),up=a<.8?Math.max(0,Math.min(avail*.09,(avail-sceneH)/2)):0;camera.setViewOffset(W,H,0,-((top+avail/2-up)-H/2),W,H)}  // portrait: lift the scene so the tree isn't sunk behind the button
 function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;layout()}
 addEventListener("resize",resize);resize();
 function tagOf(o){while(o){if(o.userData&&(o.userData.pi!==undefined||o.userData.christ))return o.userData;o=o.parent}}
