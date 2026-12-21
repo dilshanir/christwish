@@ -68,7 +68,7 @@ header>*{pointer-events:auto}
 .toast{position:fixed;left:50%;bottom:104px;z-index:40;transform:translate(-50%,20px);opacity:0;background:var(--ink);color:#fff;padding:12px 22px;border-radius:999px;font-weight:500;font-size:.95rem;transition:.35s;pointer-events:none;text-align:center;max-width:90vw}.toast.on{opacity:1;transform:translate(-50%,0)}
 .loading{position:fixed;inset:0;display:grid;place-items:center;z-index:1;font:italic 1.3rem var(--serif);color:var(--soft);pointer-events:none;transition:opacity .8s}
 :focus-visible{outline:3px solid var(--pine);outline-offset:3px}
-@media(max-width:700px){header{padding-left:16px;padding-right:12px}.logo{font-size:1.45rem}.tools{gap:6px}.ib{width:36px;height:36px}.cof{height:36px;padding:0 11px}.mrow{width:100%}.corner .pill{padding:9px 14px;font-size:.84rem}.quiet{font-size:.84rem}.head{padding:0 16px;top:62px}.corner{bottom:auto;top:auto;position:static}.mrow{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}.foot{gap:10px}.cta{padding:17px 36px}.cof span{display:none}.cof{padding:0 12px}.head{top:58px}.head h1{max-width:16ch}}
+@media(max-width:700px){header{padding-left:16px;padding-right:12px}.logo{font-size:1.45rem}.tools{gap:6px}.ib{width:36px;height:36px}.cof{height:36px;padding:0 11px}.mrow{width:100%}.corner .pill{padding:9px 14px;font-size:.84rem}.quiet{font-size:.84rem}.head{padding:0 16px;top:62px}.corner{bottom:auto;top:auto;position:static}.mrow{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}.foot{gap:10px}.cta{padding:17px 36px}.cof{padding:0 12px 0 10px;font-size:.82rem;gap:6px}.cof span{font-size:0}.cof span::after{content:"Coffee";font-size:.82rem}.head{top:58px}.head h1{max-width:16ch}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head>
 <body>
@@ -274,7 +274,7 @@ const camPos=home.clone(),camLook=look0.clone(),ray=new THREE.Raycaster(),ptr=ne
 function layout(){const W=innerWidth,H=innerHeight,a=W/H,top=$("#head").getBoundingClientRect().bottom+34,fr=$("#foot").getBoundingClientRect(),
     bottom=fr.height?fr.top+fr.height*.5:H-24,avail=Math.max(160,bottom-top),T=2*Math.tan(15*Math.PI/180);
   const D=Math.max(8.1/(avail/H)/T,9.6/(a*T),12);home.z=D;home.y=D*.3;look0.y=3.3;
-  camera.setViewOffset(W,H,0,-((top+avail/2)-H/2),W,H)}
+  const up=a<.8?avail*.09:0;camera.setViewOffset(W,H,0,-((top+avail/2-up)-H/2),W,H)}  // portrait: lift the scene so the tree isn't sunk behind the button
 function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;layout()}
 addEventListener("resize",resize);resize();
 function tagOf(o){while(o){if(o.userData&&(o.userData.pi!==undefined||o.userData.christ))return o.userData;o=o.parent}}
