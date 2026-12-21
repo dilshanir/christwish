@@ -80,7 +80,7 @@ header>*{pointer-events:auto}
   <div class="tools">
     <button class="ib" id="bHelp" aria-label="About ChristWish"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9.5 9.3a2.6 2.6 0 1 1 3.6 2.4c-.7.4-1.1.9-1.1 1.7M12 16.8v.1"/></svg></button>
     <button class="ib" id="bSnd" aria-label="Sound"><svg viewBox="0 0 24 24" id="sndI"></svg></button>
-    <a class="cof" href="https://www.buymeacoffee.com/dilshani" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M5 8h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 9h1.5a2.5 2.5 0 0 1 0 5H17M8 3v2M11 3v2M14 3v2"/></svg><span>Buy me a coffee</span></a>
+    <a class="cof" href="https://buymeacoffee.com/dilshani" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M5 8h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 9h1.5a2.5 2.5 0 0 1 0 5H17M8 3v2M11 3v2M14 3v2"/></svg><span>Buy me a coffee</span></a>
   </div>
 </header>
 <div id="head" class="head"></div>
@@ -96,7 +96,7 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 
 /* ================= CONFIG ================= */
 const CFG={apiKey:"AIzaSyDHQ-o78DVubCqBtuuWdOiyh-O13UKRJRQ",projectId:"christwish"};              // Firebase values — see README.md
-const COFFEE="https://www.buymeacoffee.com/dilshani";
+const COFFEE="https://buymeacoffee.com/dilshani";
 const SHOW_CHRIST=false;                        // the 3D figure beside the tree: set true to bring him back
 const OPEN_AT=new Date(2026,11,25);              // Christmas morning, viewer's local time
 /* ========================================== */
@@ -115,7 +115,17 @@ const post=(u,b)=>fx(u,{method:"POST",headers:{"Content-Type":"application/json"
 const eq=(p,v)=>({fieldFilter:{field:{fieldPath:p},op:"EQUAL",value:sv(v)}});
 const L0=()=>JSON.parse(localStorage.cw_db||'{"trees":{},"wishes":[],"stats":[]}'),L1=d=>localStorage.cw_db=JSON.stringify(d);
 const ALPHA="ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const newCode=()=>[...crypto.getRandomValues(new Uint8Array(6))].map(b=>ALPHA[b%ALPHA.length]).join("");
+const rnd=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(b=>ALPHA[b%ALPHA.length]).join("");
+const DOC=`projects/${CFG.projectId}/databases/(default)/documents`;
+/* Anonymous sign-in: a throwaway identity per browser. It only exists to prove "I hold the private key" to the Firestore rules. */
+let tok=JSON.parse(localStorage.cw_auth||"null");
+async function authTok(){
+  if(tok&&tok.exp>Date.now()+6e4)return tok;
+  const keep=(id,refresh,uid,sec)=>(tok={id,refresh,uid,exp:Date.now()+sec*1000},localStorage.cw_auth=JSON.stringify(tok),tok);
+  if(tok)try{const r=await fx(`https://securetoken.googleapis.com/v1/token?${K}`,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"grant_type=refresh_token&refresh_token="+encodeURIComponent(tok.refresh)});return keep(r.id_token,r.refresh_token,r.user_id,+r.expires_in)}catch(e){}
+  const r=await post(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?${K}`,{returnSecureToken:true});
+  return keep(r.idToken,r.refreshToken,r.localId,+r.expiresIn)}
+const authPost=async(u,b)=>{const t=await authTok();return fx(u,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+t.id},body:JSON.stringify(b)})};
 const API={
   async ping(kind,code=""){if(!live){const d=L0();d.stats.push({kind,code});return L1(d)}
     await post(`${base}/stats?${K}`,{fields:{kind:sv(kind),code:sv(code),t:iv(Date.now())}})},
@@ -124,21 +134,31 @@ const API={
     const where=code?{compositeFilter:{op:"AND",filters:[eq("kind",kind),eq("code",code)]}}:eq("kind",kind);
     const r=await post(`${base}:runAggregationQuery?${K}`,{structuredAggregationQuery:{structuredQuery:{from:[{collectionId:"stats"}],where},aggregations:[{alias:"n",count:{}}]}});
     return +r[0].result.aggregateFields.n.integerValue},
+  /* the public code goes in the share link; the private key never leaves the owner. Tree and secret are written in one atomic commit. */
   async createTree(name){
-    for(let i=0;i<5;i++){const code=newCode();
-      if(!live){const d=L0();if(d.trees[code])continue;d.trees[code]={name};L1(d);return code}
-      try{await post(`${base}/trees?documentId=${code}&${K}`,{fields:{name:sv(name),t:iv(Date.now())}});return code}catch(e){if(e.status!==409)throw e}}
+    const key=rnd(16);
+    for(let i=0;i<5;i++){const code=rnd(6);
+      if(!live){const d=L0();if(d.trees[code])continue;d.trees[code]={name};L1(d);return{code,key}}
+      try{await post(`${base}:commit?${K}`,{writes:[
+        {update:{name:`${DOC}/trees/${code}`,fields:{name:sv(name),t:iv(Date.now())}},currentDocument:{exists:false}},
+        {update:{name:`${DOC}/secrets/${code}`,fields:{k:sv(key)}},currentDocument:{exists:false}}]});return{code,key}}
+      catch(e){if(e.status!==409&&e.status!==400)throw e}}
     throw new Error("no code")},
   async getTree(code){
     if(!live)return L0().trees[code]||null;
     try{const d=await fx(`${base}/trees/${code}?${K}`);return{name:d.fields.name.stringValue}}catch(e){if(e.status===404)return null;throw e}},
   async addWish(code,name,msg,c){
     if(!live){const d=L0();d.wishes.push({code,name,msg,c,t:Date.now()});return L1(d)}
-    await post(`${base}/wishes?${K}`,{fields:{code:sv(code),name:sv(name),msg:sv(msg),icon:sv(c),t:iv(Date.now())}})},
-  async getWishes(code){
+    await post(`${base}/trees/${code}/wishes?${K}`,{fields:{name:sv(name),msg:sv(msg),icon:sv(c),t:iv(Date.now())}})},
+  async claim(code,key){
+    if(!live)return true;
+    try{const t=await authTok();await authPost(`${base}/claims?documentId=${code}_${t.uid}&${K}`,{fields:{code:sv(code),proof:sv(key)}});return true}
+    catch(e){if(e.status===409)return true;if(e.status===403)return false;throw e}},
+  async getWishes(code,key){
     let a;
     if(!live)a=L0().wishes.filter(w=>w.code===code);
-    else{const r=await post(`${base}:runQuery?${K}`,{structuredQuery:{from:[{collectionId:"wishes"}],where:eq("code",code)}});
+    else{if(!await this.claim(code,key))throw Object.assign(new Error("bad key"),{badKey:true});
+      const r=await authPost(`${base}/trees/${code}:runQuery?${K}`,{structuredQuery:{from:[{collectionId:"wishes"}]}});
       a=r.filter(x=>x.document).map(x=>{const f=x.document.fields;return{name:f.name.stringValue,msg:f.msg.stringValue,c:+f.icon.stringValue||0,t:+f.t.integerValue}})}
     return a.sort((x,y)=>x.t-y.t)}
 };
@@ -330,17 +350,18 @@ const share=(code,name)=>{const u=location.origin+location.pathname+"#/t/"+code;
 const copy=t=>navigator.clipboard?.writeText(t).then(()=>toast("Link copied"),()=>prompt("Copy this link:",t));
 const heart=`<svg viewBox="0 0 24 24"><path d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z"/></svg>`;
 
+function keySheet(){const mine=JSON.parse(localStorage.cw_mine||"[]");
+  sheet(`<h2>Open your gifts</h2><p>Paste the private key you got when you planted the tree. Friends' links can't open gifts.</p><form id="ef" class="row" style="justify-content:flex-start;gap:10px;flex-wrap:nowrap"><input class="f" id="ec" maxlength="40" placeholder="Private key" aria-label="Private key" autocomplete="off" style="text-transform:uppercase;letter-spacing:.12em;font-weight:600"><button class="cta" style="padding:13px 26px;font-size:1rem">Open</button></form>${mine.length?`<h3>On this device</h3>${mine.map(m=>`<p><a href="#/t/${m.code}" style="color:var(--ink);font-weight:600" onclick="document.getElementById('sbg').classList.remove('on')">${esc(m.name)}’s tree</a></p>`).join("")}`:""}`);$("#ec").focus();
+  $("#ef").onsubmit=e=>{e.preventDefault();const r=$("#ec").value.toUpperCase().replace(/[^A-Z0-9]/g,"");if(r.length!==22)return toast("A private key has 22 letters and numbers. Check it and try again.");closeSheet();location.hash="#/t/"+r.slice(0,6)+"?key="+r.slice(6)}}
 function pageHome(){
   api.mood(isOpen()?"dawn":"stone");
-  const mine=JSON.parse(localStorage.cw_mine||"[]");
   api.setPresents(Array.from({length:9},(_,i)=>({c:(i*5+2)%6})));
   $("#head").innerHTML=`<h1>Somebody is thinking of you <em>right now.</em></h1><p>Plant a tree. Friends hang gifts on it. Everything opens on Christmas morning.</p>`;
   $("#foot").innerHTML=`<a class="cta" href="#/new">Plant my tree</a>
-  <div class="quiet">Already planted one? <button class="lk" id="bCode">Open it with your code</button></div>
+  <div class="quiet">Already planted one? <button class="lk" id="bCode">Open it with your private key</button></div>
   <div class="stats"><span><i class="dot"></i><b data-count="visit">0</b> visitors</span><span><b data-count="tree">0</b> trees</span><span><b data-count="wish">0</b> gifts</span></div>
   <div class="mrow"><span class="corner l"><button class="pill" id="bCand"><i class="flame"></i>Light a candle · <b data-count="candle">0</b></button></span><span class="corner r"><button class="pill" id="bKind">One kind thing</button></span></div>`;
-  $("#bCode").onclick=()=>{const s=sheet(`<h2>Open your tree</h2><form id="ef" class="row" style="justify-content:flex-start;gap:10px;flex-wrap:nowrap"><input class="f" id="ec" maxlength="6" placeholder="6-letter code" aria-label="Tree code" autocomplete="off" style="text-transform:uppercase;letter-spacing:.2em;font-weight:600"><button class="cta" style="padding:13px 26px;font-size:1rem">Open</button></form>${mine.length?`<h3>On this device</h3>${mine.map(m=>`<p><a href="#/t/${m.code}" style="color:var(--ink);font-weight:600" onclick="document.getElementById('sbg').classList.remove('on')">${esc(m.name)}’s tree</a></p>`).join("")}`:""}`);$("#ec").focus();
-    $("#ef").onsubmit=e=>{e.preventDefault();const c=$("#ec").value.trim().toUpperCase();if(c.length<4)return toast("Type the 6-letter code");closeSheet();location.hash="#/t/"+c}};
+  $("#bCode").onclick=keySheet;
   $("#bCand").onclick=light;$("#bKind").onclick=kindSheet;
   every(counts,30000);API.count("candle").then(n=>api.setCandles(n)).catch(()=>{});
   api.present=()=>toast("These are sample gifts. Plant a tree and yours will hang here.");
@@ -358,7 +379,7 @@ $("#bHelp").onclick=()=>sheet(`<h2>What this is</h2>
 <h3>Unity</h3><p>Nobody decorates a tree alone. That is the whole reason this site exists.</p>
 <h3>Empathy</h3><p>The person who snapped at you had a day you didn't see. Wait a minute before you answer.</p>
 <h3>How the gifts work</h3><p>You plant a tree and get a six-letter code. Friends open your link and hang gifts. On December 25 you open them. Until then the notes are locked on the server, so even you can't peek.</p>
-<p style="color:var(--soft);font-size:.9rem">After Christmas Day, anyone who has your code can read your notes. Share the link with people you'd show them to.</p>${coffeeSheet}`);
+<p style="color:var(--soft);font-size:.9rem">Friends only get a link that lets them hang gifts. Your gifts open only with the private key you receive when you plant the tree, so keep that to yourself.</p>${coffeeSheet}`);
 $("#bSnd").onclick=()=>{muted=!muted;localStorage.cw_mute=muted?"1":"0";sndI();if(!muted)chime([784,1175]);toast(muted?"Sound off":"Sound on")};sndI();
 
 function pageNew(){
@@ -367,26 +388,32 @@ function pageNew(){
   const s=sheet(`<h2>Plant my tree</h2><form id="nf"><label for="nn">Your name</label><input class="f" id="nn" maxlength="30" required autocomplete="given-name" placeholder="e.g. Maya"><div class="row" style="margin-top:22px;justify-content:flex-start"><button class="cta" style="font-size:1rem;padding:15px 32px">Plant it</button></div></form>`);
   sheet.after=()=>{if(location.hash.startsWith("#/new"))location.hash="#/"};$("#nn").focus();
   $("#nf").onsubmit=async e=>{e.preventDefault();const name=$("#nn").value.trim();if(!name)return;const b=$("#nf .cta");b.disabled=true;b.textContent="Planting…";
-    try{const code=await API.createTree(name);API.ping("tree",code).catch(()=>{});const m=JSON.parse(localStorage.cw_mine||"[]");m.push({code,name});localStorage.cw_mine=JSON.stringify(m);sessionStorage.cw_fresh=code;sheet.after=null;closeSheet();chime();location.hash="#/t/"+code}
+    try{const {code,key}=await API.createTree(name);API.ping("tree",code).catch(()=>{});const m=JSON.parse(localStorage.cw_mine||"[]");m.push({code,name,key});localStorage.cw_mine=JSON.stringify(m);sessionStorage.cw_fresh=code;sheet.after=null;closeSheet();chime();location.hash="#/t/"+code}
     catch(err){toast("Couldn't plant it. Try again.");b.disabled=false;b.textContent="Plant it"}};
 }
-function shareSheet(code,name){const s=share(code,name);
-  sheet(`<h2>${esc(name)}’s tree is planted</h2><p>This is your code. You'll type it on Christmas morning if you open the site on a new device.</p><div class="code">${code}</div>
-  <label>Send this link to the people you want gifts from</label><input class="f" readonly value="${esc(s.u)}" onclick="this.select()"><div class="row" style="margin-top:16px;justify-content:flex-start"><button class="cta" id="cp" style="font-size:.95rem;padding:14px 26px">Copy link</button><a class="pill" href="${s.wa}" target="_blank" rel="noopener">Send on WhatsApp</a></div>${coffeeSheet}`);$("#cp").onclick=()=>copy(s.u)}
+function shareSheet(code,name){const s=share(code,name),key=(JSON.parse(localStorage.cw_mine||"[]").find(x=>x.code===code)||{}).key||"",pk=location.origin+location.pathname+"#/t/"+code+"?key="+key;
+  sheet(`<h2>${esc(name)}’s tree is planted</h2>
+  <label>1 · Send this link to friends. They can hang gifts, nobody can read them.</label><input class="f" readonly value="${esc(s.u)}" onclick="this.select()"><div class="row" style="margin-top:14px;justify-content:flex-start"><button class="cta" id="cp" style="font-size:.95rem;padding:14px 26px">Copy friend link</button><a class="pill" href="${s.wa}" target="_blank" rel="noopener">Send on WhatsApp</a></div>
+  ${key?`<label>2 · Keep this to yourself. It is the only thing that opens your gifts.</label><div class="code" style="font-size:1.25rem;letter-spacing:.06em;padding:16px 8px">${(code+key).match(/.{1,4}/g).join(" ")}</div><div class="row" style="justify-content:flex-start"><button class="pill" id="cpk">Copy private link</button></div><p style="color:var(--soft);font-size:.88rem;margin-top:10px">This browser remembers it. On another device you will need it, and it can't be recovered. Don't post it.</p>`:""}${coffeeSheet}`);
+  $("#cp").onclick=()=>copy(s.u);$("#cpk")&&($("#cpk").onclick=()=>copy(pk))}
 
 async function pageTree(code){
   code=(code||"").toUpperCase().replace(/[^A-Z0-9]/g,"");const open=isOpen();api.mood(open?"dawn":"stone");api.setPresents([]);
   $("#head").innerHTML=`<h1>Looking for the tree…</h1>`;$("#foot").innerHTML="";
   let t;try{t=await API.getTree(code)}catch(e){t=undefined}
   if(!t){$("#head").innerHTML=`<h1>${t===undefined?"Couldn't reach the tree.":"No tree with that code."}</h1><p>${t===undefined?"Check your connection and reload.":`Nothing under <b>${esc(code)}</b>. Check the letters, or plant a new one.`}</p>`;$("#foot").innerHTML=`<a class="cta" href="#/new">Plant my tree</a>`;return}
-  let n=0,wishes=[],failed=false;try{n=await API.count("wish",code)}catch(e){}
-  if(open){try{wishes=await API.getWishes(code);n=wishes.length}catch(e){failed=true}}
+  let n=0,wishes=[],failed="";try{n=await API.count("wish",code)}catch(e){}
+  const mine=JSON.parse(localStorage.cw_mine||"[]"),urlKey=new URLSearchParams(location.hash.split("?")[1]||"").get("key")||"";
+  let key=urlKey.toUpperCase().replace(/[^A-Z0-9]/g,"")||(mine.find(m=>m.code===code)||{}).key||"";
+  if(urlKey){history.replaceState(null,"","#/t/"+code);if(key.length===16){const i=mine.findIndex(m=>m.code===code);i<0?mine.push({code,name:t.name,key}):mine[i].key=key;localStorage.cw_mine=JSON.stringify(mine)}}
+  if(open&&key){try{wishes=await API.getWishes(code,key);n=wishes.length}catch(e){if(e.badKey){failed="bad";key="";localStorage.cw_mine=JSON.stringify(mine.filter(m=>m.code!==code))}else failed="load"}}
+  const owner=!!key;
   const seen=new Set(JSON.parse(localStorage["cw_seen_"+code]||"[]")),s=share(code,t.name);let wrap=0;
-  const list=()=>open&&wishes.length?wishes.map((w,i)=>({c:w.c,seen:seen.has(i)})):Array.from({length:n},(_,i)=>({c:(i*5+code.charCodeAt(i%6))%6}));
-  const header=()=>{const sub=!open?`${n?`${n} ${n==1?"gift":"gifts"} hanging`:"Nothing hanging yet"} <span id="cd"></span>`:(wishes.length?`${wishes.length} ${wishes.length==1?"gift is":"gifts are"} waiting, ${seen.size} opened. Tap a present.`:failed?"Couldn't load the gifts. Reload to try again.":"Nobody has hung a gift here yet.");
+  const list=()=>open&&owner&&wishes.length?wishes.map((w,i)=>({c:w.c,seen:seen.has(i)})):Array.from({length:n},(_,i)=>({c:(i*5+code.charCodeAt(i%6))%6}));
+  const header=()=>{const sub=open&&!owner?(failed==="bad"?"That private key doesn't match this tree.":`${n} ${n==1?"gift is":"gifts are"} waiting. Only ${esc(t.name)} can open them.`):!open?`${n?`${n} ${n==1?"gift":"gifts"} hanging`:"Nothing hanging yet"} <span id="cd"></span>`:(wishes.length?`${wishes.length} ${wishes.length==1?"gift is":"gifts are"} waiting, ${seen.size} opened. Tap a present.`:failed==="load"?"Couldn't load the gifts. Reload to try again.":"Nobody has hung a gift here yet.");
     $("#head").innerHTML=open?`<h1>Merry Christmas, <em>${esc(t.name)}.</em></h1><p>${sub}</p>`:`<h1>Say something to <em>${esc(t.name)}</em> before Christmas.</h1><p>${sub}</p>`};
-  const foot=()=>{$("#foot").innerHTML=`${open?`<button class="cta" id="bOpen">Open a gift</button><div class="quiet"><button class="lk" id="bHang">Hang one too</button></div>`:`<button class="cta" id="bHang">Hang a gift</button><div class="quiet"><button class="lk" id="bShare">Share the link</button></div>`}`;
-    $("#bHang").onclick=hang;$("#bShare")&&($("#bShare").onclick=()=>shareSheet(code,t.name));$("#bOpen")&&($("#bOpen").onclick=nextGift)};
+  const foot=()=>{$("#foot").innerHTML=`${open&&!owner?`<button class="cta" id="bHang">Hang a gift</button><div class="quiet">Are you ${esc(t.name)}? <button class="lk" id="bKey">Open with your private key</button></div>`:open?`<button class="cta" id="bOpen">Open a gift</button><div class="quiet"><button class="lk" id="bHang">Hang one too</button></div>`:`<button class="cta" id="bHang">Hang a gift</button><div class="quiet"><button class="lk" id="bShare">Share the link</button></div>`}`;
+    $("#bHang").onclick=hang;$("#bShare")&&($("#bShare").onclick=()=>shareSheet(code,t.name));$("#bOpen")&&($("#bOpen").onclick=nextGift);$("#bKey")&&($("#bKey").onclick=keySheet)};
   header();foot();api.setPresents(list());if(n>api.slotsMax)toast(`The tree is full. Showing ${api.slotsMax} of ${n} gifts.`);
   if(sessionStorage.cw_fresh===code){delete sessionStorage.cw_fresh;shareSheet(code,t.name)}
   if(!open)every(()=>{const d=OPEN_AT-Date.now();if(d<=0)return location.reload();const f=(a,u)=>String(Math.floor(d/a)%u).padStart(2,"0");const el=$("#cd");if(el)el.textContent=`· opens in ${Math.floor(d/864e5)} days ${f(36e5,24)}:${f(6e4,60)}:${f(1e3,60)}`},1000);
@@ -396,7 +423,7 @@ async function pageTree(code){
       const done=()=>{sh.style.background="";sh.style.boxShadow="";sh.style.overflow="";api.unfocus();api.setPresents(list())};
       sheet.after=()=>{done()};$("#k1").onclick=closeSheet;$("#k2")&&($("#k2").onclick=()=>{sheet.after=()=>{done();setTimeout(nextGift,300)};closeSheet()})},900)};
   function nextGift(){if(!wishes.length)return toast(failed?"Couldn't load the gifts. Reload to try again.":"No gifts yet.");let i=wishes.findIndex((_,k)=>!seen.has(k));if(i<0){toast("You've opened them all. Merry Christmas.");i=0}card(i)}
-  api.present=i=>{if(!open){api.wobble(i);const d=Math.floor((OPEN_AT-Date.now())/864e5);return toast(`Sealed until Christmas morning. ${d>0?d+(d==1?" day":" days")+" to go.":"Less than a day to go."}`)}if(!wishes[i])return;card(i)};
+  api.present=i=>{if(!open){api.wobble(i);const d=Math.floor((OPEN_AT-Date.now())/864e5);return toast(`Sealed until Christmas morning. ${d>0?d+(d==1?" day":" days")+" to go.":"Less than a day to go."}`)}if(!owner)return toast(`Only ${t.name} can open these.`);if(!wishes[i])return;card(i)};
   function hang(){const sh=sheet(`<h2>Hang a gift on ${esc(t.name)}’s tree</h2><form id="wf"><label>Wrapping</label><div class="sw">${WRAP.map((w,i)=>`<button type="button" aria-label="Wrapping ${i+1}" aria-pressed="${i===0}" data-c="${i}" style="background:linear-gradient(135deg,${w.b} 55%,${w.r} 55%)"></button>`).join("")}</div>
   <label for="wn">Your name <span>(leave empty to stay anonymous)</span></label><input class="f" id="wn" maxlength="40" autocomplete="given-name">
   <label for="wm">The note inside</label><textarea class="f" id="wm" maxlength="500" required placeholder="Something you'd say to ${esc(t.name)} if you had the nerve."></textarea>
@@ -406,8 +433,8 @@ async function pageTree(code){
       if(Date.now()-(+localStorage.cw_wt||0)<8000)return toast("A few seconds between gifts, please.");
       const b=$("#wf .cta");b.disabled=true;b.textContent="Hanging…";
       try{await API.addWish(code,nm,msg,wrap);API.ping("wish",code).catch(()=>{});localStorage.cw_wt=Date.now();closeSheet();n++;
-        if(open){wishes.push({name:nm,msg,c:wrap,t:Date.now()});api.setPresents(list())}else api.addPresent(wrap);header();counts();chime([659,988,1319]);
-        toast(open?"Hung. Open it from the tree.":"Hung. It's sealed until Christmas morning.");
+        if(open&&owner){wishes.push({name:nm,msg,c:wrap,t:Date.now()});api.setPresents(list())}else if(!open)api.addPresent(wrap);header();counts();chime([659,988,1319]);
+        toast(open&&owner?"Hung. Open it from the tree.":open?`Hung. Only ${t.name} can open it.`:"Hung. It's sealed until Christmas morning.");
         setTimeout(()=>sheet(`<h2>Thank you</h2><p>${esc(t.name)} will read it on December 25. If you want a tree of your own, it takes ten seconds.</p><div class="row" style="justify-content:flex-start"><a class="cta" href="#/new" style="font-size:.95rem;padding:14px 26px" onclick="document.getElementById('sbg').classList.remove('on')">Plant my tree</a></div>${coffeeSheet}`),1200)}
       catch(err){toast("Couldn't hang it. Try again.");b.disabled=false;b.textContent="Hang it"}}}
 }

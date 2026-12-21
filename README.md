@@ -8,16 +8,30 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
-    match /trees/{id}  { allow get: if true;
-                         allow create: if request.resource.data.name is string && request.resource.data.name.size() <= 40; }
-    match /wishes/{id} { allow create: if request.resource.data.msg is string && request.resource.data.msg.size() <= 500;
-                         // earliest Dec 25 anywhere on Earth (UTC+14) = Dec 24 10:00 UTC
-                         allow read: if request.time >= timestamp.date(2026, 12, 24) + duration.value(10, 'h'); }
-    match /stats/{id}  { allow create: if request.resource.data.kind in ['visit','tree','wish','candle','pledge'];
-                         allow read: if true; }
+    match /trees/{c} {
+      allow get: if true;
+      allow create: if request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40 && existsAfter(/databases/$(db)/documents/secrets/$(c));
+      match /wishes/{w} {
+        allow create: if request.resource.data.msg is string && request.resource.data.msg.size() > 0 && request.resource.data.msg.size() <= 500 && request.resource.data.name is string && request.resource.data.name.size() <= 40 && exists(/databases/$(db)/documents/trees/$(c));
+        allow read: if request.auth != null && request.time >= timestamp.date(2026, 12, 24) + duration.value(10, 'h') && exists(/databases/$(db)/documents/claims/$(c + '_' + request.auth.uid));
+      }
+    }
+    match /secrets/{c} {
+      allow create: if request.resource.data.k is string && request.resource.data.k.size() >= 16 && request.resource.data.k.size() <= 64 && !exists(/databases/$(db)/documents/trees/$(c)) && existsAfter(/databases/$(db)/documents/trees/$(c));
+    }
+    match /claims/{cid} {
+      allow create: if request.auth != null && cid == request.resource.data.code + '_' + request.auth.uid && request.resource.data.proof == get(/databases/$(db)/documents/secrets/$(request.resource.data.code)).data.k;
+    }
+    match /stats/{id} {
+      allow create: if request.resource.data.kind in ['visit','tree','wish','candle','pledge'];
+      allow read: if true;
+    }
   }
 }
 ```
+
+**Also required:** Firebase console → Authentication → Sign-in method → enable **Anonymous**.
+Privacy model: the share link only lets friends hang gifts. Reading gifts needs the private key shown once when the tree is planted (stored in `secrets/`, which no client can read).
 4. Google Cloud Console → APIs & Services → Credentials → restrict the API key to your website's domain.
 5. Deploy `index.html` (Vercel / Netlify / GitHub Pages — any static host).
 
