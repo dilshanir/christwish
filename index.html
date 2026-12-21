@@ -379,11 +379,11 @@ async function pageTree(code){
   $("#head").innerHTML=`<h1>Looking for the tree…</h1>`;$("#foot").innerHTML="";
   let t;try{t=await API.getTree(code)}catch(e){t=undefined}
   if(!t){$("#head").innerHTML=`<h1>${t===undefined?"Couldn't reach the tree.":"No tree with that code."}</h1><p>${t===undefined?"Check your connection and reload.":`Nothing under <b>${esc(code)}</b>. Check the letters, or plant a new one.`}</p>`;$("#foot").innerHTML=`<a class="cta" href="#/new">Plant my tree</a>`;return}
-  let n=0,wishes=[];try{n=await API.count("wish",code)}catch(e){}
-  if(open){try{wishes=await API.getWishes(code);n=wishes.length}catch(e){}}
+  let n=0,wishes=[],failed=false;try{n=await API.count("wish",code)}catch(e){}
+  if(open){try{wishes=await API.getWishes(code);n=wishes.length}catch(e){failed=true}}
   const seen=new Set(JSON.parse(localStorage["cw_seen_"+code]||"[]")),s=share(code,t.name);let wrap=0;
   const list=()=>open&&wishes.length?wishes.map((w,i)=>({c:w.c,seen:seen.has(i)})):Array.from({length:n},(_,i)=>({c:(i*5+code.charCodeAt(i%6))%6}));
-  const header=()=>{const sub=!open?`${n?`${n} ${n==1?"gift":"gifts"} hanging`:"Nothing hanging yet"} <span id="cd"></span>`:(wishes.length?`${wishes.length} ${wishes.length==1?"gift is":"gifts are"} waiting, ${seen.size} opened. Tap a present.`:"Nobody has hung a gift here yet.");
+  const header=()=>{const sub=!open?`${n?`${n} ${n==1?"gift":"gifts"} hanging`:"Nothing hanging yet"} <span id="cd"></span>`:(wishes.length?`${wishes.length} ${wishes.length==1?"gift is":"gifts are"} waiting, ${seen.size} opened. Tap a present.`:failed?"Couldn't load the gifts. Reload to try again.":"Nobody has hung a gift here yet.");
     $("#head").innerHTML=open?`<h1>Merry Christmas, <em>${esc(t.name)}.</em></h1><p>${sub}</p>`:`<h1>Say something to <em>${esc(t.name)}</em> before Christmas.</h1><p>${sub}</p>`};
   const foot=()=>{$("#foot").innerHTML=`${open?`<button class="cta" id="bOpen">Open a gift</button><div class="quiet"><button class="lk" id="bHang">Hang one too</button></div>`:`<button class="cta" id="bHang">Hang a gift</button><div class="quiet"><button class="lk" id="bShare">Share the link</button></div>`}`;
     $("#bHang").onclick=hang;$("#bShare")&&($("#bShare").onclick=()=>shareSheet(code,t.name));$("#bOpen")&&($("#bOpen").onclick=nextGift)};
@@ -395,8 +395,8 @@ async function pageTree(code){
       sh.style.background="none";sh.style.boxShadow="none";sh.style.overflow="visible";$("#xs").style.display="none";
       const done=()=>{sh.style.background="";sh.style.boxShadow="";sh.style.overflow="";api.unfocus();api.setPresents(list())};
       sheet.after=()=>{done()};$("#k1").onclick=closeSheet;$("#k2")&&($("#k2").onclick=()=>{sheet.after=()=>{done();setTimeout(nextGift,300)};closeSheet()})},900)};
-  function nextGift(){if(!wishes.length)return toast("No gifts yet.");let i=wishes.findIndex((_,k)=>!seen.has(k));if(i<0){toast("You've opened them all. Merry Christmas.");i=0}card(i)}
-  api.present=i=>{if(!open){api.wobble(i);return toast(`Sealed until Christmas morning. ${Math.ceil((OPEN_AT-Date.now())/864e5)} days to go.`)}if(!wishes[i])return;card(i)};
+  function nextGift(){if(!wishes.length)return toast(failed?"Couldn't load the gifts. Reload to try again.":"No gifts yet.");let i=wishes.findIndex((_,k)=>!seen.has(k));if(i<0){toast("You've opened them all. Merry Christmas.");i=0}card(i)}
+  api.present=i=>{if(!open){api.wobble(i);const d=Math.floor((OPEN_AT-Date.now())/864e5);return toast(`Sealed until Christmas morning. ${d>0?d+(d==1?" day":" days")+" to go.":"Less than a day to go."}`)}if(!wishes[i])return;card(i)};
   function hang(){const sh=sheet(`<h2>Hang a gift on ${esc(t.name)}’s tree</h2><form id="wf"><label>Wrapping</label><div class="sw">${WRAP.map((w,i)=>`<button type="button" aria-label="Wrapping ${i+1}" aria-pressed="${i===0}" data-c="${i}" style="background:linear-gradient(135deg,${w.b} 55%,${w.r} 55%)"></button>`).join("")}</div>
   <label for="wn">Your name <span>(leave empty to stay anonymous)</span></label><input class="f" id="wn" maxlength="40" autocomplete="given-name">
   <label for="wm">The note inside</label><textarea class="f" id="wm" maxlength="500" required placeholder="Something you'd say to ${esc(t.name)} if you had the nerve."></textarea>
