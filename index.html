@@ -341,6 +341,7 @@ function closeSheet(){$("#sbg").classList.remove("on");$("#sheet").style.maxWidt
 $("#sbg").addEventListener("pointerdown",e=>{if(e.target.id==="sbg")closeSheet()});addEventListener("keydown",e=>{if(e.key==="Escape")closeSheet()});
 function countUp(el,to){const from=+el.dataset.v||0;el.dataset.v=to;const s=performance.now();(function st(t){const p=Math.min(1,(t-s)/1100);el.textContent=Math.round(from+(to-from)*(1-Math.pow(1-p,3))).toLocaleString();if(p<1)requestAnimationFrame(st)})(s)}
 function counts(){if(document.hidden)return;$$("[data-count]").forEach(el=>API.count(el.dataset.count).then(n=>countUp(el,n)).catch(()=>{}))}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)counts()});
 const share=(code,name)=>{const u=location.origin+location.pathname+"#/t/"+code;return{u,wa:"https://wa.me/?text="+encodeURIComponent(`Hang a gift on ${name}'s Christmas tree. It opens on Christmas morning: ${u}`)}};
 const copy=t=>navigator.clipboard?.writeText(t).then(()=>toast("Link copied"),()=>prompt("Copy this link:",t));
 const heart=`<svg viewBox="0 0 24 24"><path d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z"/></svg>`;
